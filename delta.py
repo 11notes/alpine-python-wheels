@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import re
 import sys
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse, unquote
 from urllib.request import Request, urlopen
 
-from packaging.utils import InvalidWheelFilename, parse_wheel_filename
+from packaging.utils import (
+    InvalidWheelFilename,
+    canonicalize_name,
+    parse_sdist_filename,
+    parse_wheel_filename,
+)
 
 
 class _Links(HTMLParser):
@@ -28,6 +35,7 @@ def links(url):
         p = _Links()
         p.feed(r.read().decode("utf-8", "replace"))
     return [urljoin(url, h) for h in p.hrefs]
+
 
 WHEEL_TO_PLATFORM = {"x86_64": "amd64", "aarch64": "arm64", "armv7l": "arm/v7"}
 
@@ -52,32 +60,60 @@ def parse(url):
     return ver, [(t.interpreter, t.abi, norm_arch(t.platform)) for t in tags]
 
 
+def parse_since(value):
+    m = re.fullmatch(r"(\d+)([dwmy])", value.strip())
+    if m:
+        days = {"d": 1, "w": 7, "m": 30, "y": 365}[m[2]]
+        return datetime.now(timezone.utc) - timedelta(days=int(m[1]) * days)
+    dt = datetime.fromisoformat(value)
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def pypi_dates(name):
+    req = Request(
+        f"https://pypi.org/simple/{canonicalize_name(name)}/",
+        headers={"Accept": "application/vnd.pypi.simple.v1+json", "User-Agent": "wheel-audit"},
+    )
+    with urlopen(req, timeout=30) as r:
+        data = json.load(r)
+    dates = {}
+    for f in data.get("files", []):
+        t, fn = f.get("upload-time"), f.get("filename", "")
+        if not t:
+            continue
+        try:
+            v = parse_wheel_filename(fn)[1] if fn.endswith(".whl") else parse_sdist_filename(fn)[1]
+        except Exception:
+            continue
+        d = datetime.fromisoformat(t.replace("Z", "+00:00"))
+        dates[v] = min(d, dates.get(v, d))
+    return dates
+
+
 def to_dotted(py):
-    """cp315 -> 3.15"""
     d = py[2:]
     return f"{d[0]}.{d[1:]}"
 
 
 def to_cp(py):
-    """3.15 or cp315 -> cp315"""
     return py if py.startswith("cp") else "cp" + py.replace(".", "")
 
 
 def have(tags, py, arch):
-    n = int(py[2:])  # cp314 -> 314
+    n = int(py[2:])
     for interp, abi, a in tags:
-        if a == "any":                      # pure python wheel covers everything
+        if a == "any":
             return True
         if a != arch:
             continue
         if interp == py:
             return True
         if abi == "abi3" and interp.startswith("cp") and int(interp[2:]) <= n:
-            return True                     # abi3 wheel covers newer pythons
+            return True
     return False
 
 
-def audit(project_url, name, pythons, arches, mode, skip_pure=False):
+def audit(project_url, name, pythons, arches, mode, skip_pure=False, since=None):
     by_ver = {}
     for url in links(project_url):
         p = parse(url)
@@ -88,6 +124,14 @@ def audit(project_url, name, pythons, arches, mode, skip_pure=False):
     versions = sorted(by_ver)
     if mode == "latest":
         versions = versions[-1:]
+    if since:
+        try:
+            dates = pypi_dates(name)
+        except Exception as e:
+            print(f"! {name}: PyPI lookup failed ({e}), not filtering by date", file=sys.stderr)
+            dates = None
+        if dates is not None:
+            versions = [v for v in versions if v not in dates or dates[v] >= since]
     out = []
     latest_py = max(pythons, key=lambda x: int(x[2:]))
     for v in versions:
@@ -123,11 +167,12 @@ def main():
     ap.add_argument("--arch", nargs="+", default=["amd64", "arm64", "arm/v7"])
     ap.add_argument("--project", nargs="*", help="limit to these projects")
     ap.add_argument("--versions", choices=["latest", "all"], default="latest")
-    ap.add_argument("--skip-pure", action="store_true",
-                    help="don't report pure-python (py3-none-any) projects")
+    ap.add_argument("--since", help="only versions first published on PyPI within this window, e.g. 6m, 180d, 2w, 1y or 2026-05-01")
+    ap.add_argument("--skip-pure", action="store_true", help="don't report pure-python (py3-none-any) projects")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     a.python = [to_cp(x) for x in a.python]
+    since = parse_since(a.since) if a.since else None
 
     index = a.index if a.index.endswith("/") else a.index + "/"
     projects = {}
@@ -138,7 +183,7 @@ def main():
 
     def run(item):
         try:
-            return audit(item[1], item[0], a.python, a.arch, a.versions, a.skip_pure)
+            return audit(item[1], item[0], a.python, a.arch, a.versions, a.skip_pure, since)
         except Exception as e:
             print(f"! {item[0]}: {e}", file=sys.stderr)
             return []
