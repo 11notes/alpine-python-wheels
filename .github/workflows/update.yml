@@ -52,13 +52,13 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
+            const project = '${{ inputs.wheel }}'.toLowerCase();
             const latest = '3.15';
             const pythonLatest = [
               'aemet-opendata',
               'anthropic',
               'audioop-lts',
               'av',
-              'backports_zstd',
               'deebot-client',
               'deluge',
               'django-pglocks',
@@ -115,12 +115,16 @@ jobs:
             core.exportVariable('PYTHON', "${{ inputs.python }}");
             core.exportVariable('PLATFORM', "${{ inputs.platform }}");
 
-            if(pythonLatest.includes('${{ inputs.wheel }}'.toLowerCase())){
+            if(pythonLatest.includes(project)){
               core.exportVariable('PYTHON', latest);
             }
 
-            if(onlyAMD64.includes('${{ inputs.wheel }}'.toLowerCase())){
-              core.exportVariable('PLATFORM', amd64);
+            if(onlyAMD64.includes(project)){
+              core.exportVariable('PLATFORM', 'amd64');
+            }
+
+            switch(project){
+              case 'backports_zstd': core.exportVariable('PYTHON', '3.14'); break;
             }
 
 
