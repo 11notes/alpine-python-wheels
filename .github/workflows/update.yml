@@ -47,6 +47,83 @@ jobs:
             echo "EXISTS=false" >> "${GITHUB_ENV}"
           fi
 
+      - name: fix config before build to not build wheels that don't exist
+        if: env.EXISTS == 'false'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const latest = '3.15';
+            const pythonLatest = [
+              'aemet-opendata',
+              'anthropic',
+              'audioop-lts',
+              'av',
+              'backports_zstd',
+              'deebot-client',
+              'deluge',
+              'django-pglocks',
+              'django-pgware',
+              'hatchling',
+              'meson-python',
+              'paho-mqtt',
+              'pdf2image',
+              'pdfplumber',
+              'platformio-core',
+              'protobuf',
+              'psutil',
+              'psycopg',
+              'pybind11',
+              'pycryptodome',
+              'pycryptodomex',
+              'pypdfium2',
+              'pytesseract',
+              'python-ulid',
+              'python3-saml',
+              'radicale',
+              'reactivex',
+              'sgmllib3k',
+              'shopifyapi',
+              'watchdog',
+              'zensical'
+            ];
+            const onlyAMD64 = [
+              'aemet-opendata',
+              'anthropic',
+              'deluge',
+              'django-pglocks',
+              'django-pgware',
+              'hatchling',
+              'meson-python',
+              'paho-mqtt',
+              'pdf2image',
+              'pdfplumber',
+              'platformio-core',
+              'protobuf',
+              'psycopg',
+              'pybind11',
+              'pypdfium2',
+              'pytesseract',
+              'python-ulid',
+              'python3-saml',
+              'radicale',
+              'reactivex',
+              'sgmllib3k',
+              'shopifyapi',
+              'watchdog'
+            ];
+
+            core.exportVariable('PYTHON', "${{ inputs.python }}");
+            core.exportVariable('PLATFORM', "${{ inputs.platform }}");
+
+            if(pythonLatest.includes('${{ inputs.wheel }}'.toLowerCase())){
+              core.exportVariable('PYTHON', latest);
+            }
+
+            if(onlyAMD64t.includes('${{ inputs.wheel }}'.toLowerCase())){
+              core.exportVariable('PLATFORM', amd64);
+            }
+
+
       - name: call / build.yml
         if: env.EXISTS == 'false'
         uses: benc-uk/workflow-dispatch@d004979be141727c7a17c28f603e2facc40d0855 # v1.3.3
@@ -54,4 +131,4 @@ jobs:
           wait-for-completion: false
           workflow: build.yml
           token: "${{ secrets.REPOSITORY_TOKEN }}"
-          inputs: '{ "wheel":"${{ inputs.wheel }}", "version":"${{ inputs.version }}", "python":"${{ inputs.python }}", "platform":"${{ inputs.platform }}" }'
+          inputs: '{ "wheel":"${{ inputs.wheel }}", "version":"${{ inputs.version }}", "python":"${{ env.PYTHON }}", "platform":"${{ env.PLATFORM }}" }'
