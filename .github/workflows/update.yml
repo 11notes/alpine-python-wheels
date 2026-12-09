@@ -55,6 +55,7 @@ jobs:
             const project = '${{ inputs.wheel }}'.toLowerCase();
             const latest = '3.15';
             const pythonLatest = [
+              'pyads',
               'aemet-opendata',
               'anthropic',
               'audioop-lts',
@@ -125,6 +126,7 @@ jobs:
 
             switch(project){
               case 'backports_zstd': core.exportVariable('PYTHON', '3.14'); break;
+              case 'fastuuid': core.exportVariable('PYTHON', '3.14'); break;
             }
 
 
