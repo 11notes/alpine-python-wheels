@@ -119,7 +119,7 @@ jobs:
               core.exportVariable('PYTHON', latest);
             }
 
-            if(onlyAMD64t.includes('${{ inputs.wheel }}'.toLowerCase())){
+            if(onlyAMD64.includes('${{ inputs.wheel }}'.toLowerCase())){
               core.exportVariable('PLATFORM', amd64);
             }
 
