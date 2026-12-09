@@ -12,6 +12,15 @@
   FROM 11notes/python:wheel-${PYTHON_VERSION} AS build
   ARG WHEEL_VERSION
 
+  # add build requirements wheel specific
+  RUN set -ex; \
+    apk --no-cache --update add \
+      zlib-dev \
+      libjpeg-turbo-dev; \
+    uv pip install \
+      pillow \
+      pybind11;
+
   # build wheels
   RUN set -ex; \
     git clone --recurse-submodules https://github.com/OpenDisplay/epaper-dithering.git -b epaper-dithering-v${WHEEL_VERSION}; \
